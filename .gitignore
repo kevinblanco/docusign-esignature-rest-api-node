@@ -1,5 +1,11 @@
 # Secrets and the session token stay on your machine
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
 .session.json
 node_modules/
 .DS_Store

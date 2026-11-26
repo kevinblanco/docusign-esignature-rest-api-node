@@ -61,7 +61,7 @@ npm run status -- <envelopeId> # any envelope
 | `npm start -- --dry-run` | Builds the envelope definition and prints the JSON body. Signs in to nothing and sends nothing. |
 | `npm start -- --absolute` | Places the signature tab by x/y position instead of the anchor string. |
 | `npm start -- --revised` | Sends a revised PDF with two more clauses, so its signature block sits lower. Run it with `--absolute` to see a fixed position miss; the anchor still finds the line. |
-| `npm start -- --no-open` | Prints the sign-in URL instead of opening the browser. |
+| `npm start -- --no-open` | Prints the sign-in URL instead of opening the browser. The printed link contains your integration key, so don't share it. |
 | `npm run pdfs` | Rebuilds the two sample PDFs in `documents/`. |
 
 ## How it works
@@ -105,8 +105,10 @@ npm run status -- <envelopeId> # any envelope
 - In production, use [Connect](https://developers.docusign.com/platform/webhooks/connect/),
   Docusign's webhooks.
 
-**Rate limits.** Every API call backs off on `429 Too Many Requests`. It honours
-`Retry-After`, or waits longer each time, instead of retrying rapidly.
+**Rate limits.** The eSignature REST API calls back off on
+`429 Too Many Requests`. They honour `Retry-After`, or wait longer each time,
+instead of retrying rapidly. The calls to `/oauth/token` and `/oauth/userinfo`
+don't retry.
 
 ## Going to production
 
@@ -134,9 +136,13 @@ npm run status -- <envelopeId> # any envelope
 excludes it, along with `.session.json`, where `npm run status` keeps your
 access token between runs.
 
-IDs in the output are masked like `18b4799a-xxxx-xxxx-xxxx-b5b4b8a97604`, so
-the output is safe to share or screenshot. Set `MASK_IDS=false` in `.env` to see
-them in full.
+**Check the output before you share it.** Account, envelope and integration key
+IDs are shortened like `18b4799a-xxxx-xxxx-xxxx-b5b4b8a97604`, and the signer's
+email up to the `@` is cut to its first character. Other output isn't masked,
+for example the signer's name, the email domain, what npm echoes of the command
+you typed, error text returned by Docusign, the first characters of the access
+token, and the sign-in link printed by `--no-open` or when the script can't open
+a browser. Set `MASK_IDS=false` in `.env` to see the IDs and the email in full.
 
 ## Resources
 

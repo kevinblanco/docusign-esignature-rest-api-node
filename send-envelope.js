@@ -21,7 +21,7 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { chmod, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -79,7 +79,14 @@ const ok = (...parts) => line(green("✓"), ...parts);
 const maskId = (id) => (CONFIG.maskIds && /^[0-9a-f-]{36}$/i.test(id) ? `${id.slice(0, 8)}-xxxx-xxxx-xxxx-${id.slice(-12)}` : id);
 const maskEmail = (email) => (CONFIG.maskIds ? email.replace(/^(.)[^@]*/, "$1•••") : email);
 
+/** Error text can come from the redirect or a response: without control characters, it can't drive the terminal. */
+const printable = (text) => String(text).replace(/\p{Cc}+/gu, " ");
+
 /* ── 1 · sign in ─────────────────────────────────────────────────────────── */
+
+/** The sign-in link only works whole, so it isn't masked: the line that prints it says what's in it. */
+const printLink = (label, url) =>
+  line(dim(`${label} (private: it contains your integration key and a one-time state, so don't share it):`), url);
 
 // Opens the sign-in URL in the default browser, with no shell in between.
 // On Windows this used to run `cmd /c start "" <url>`, and cmd.exe treats `&`
@@ -95,7 +102,7 @@ function openBrowser(url) {
         ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
         : ["xdg-open", [url]];
   const child = spawn(cmd, args, { stdio: "ignore", detached: true });
-  child.on("error", () => line(dim("couldn't open a browser; open this in yours:"), url));
+  child.on("error", () => printLink("couldn't open a browser; open this in yours", url));
   child.unref();
 }
 
@@ -117,12 +124,13 @@ function waitForCode(expectedState) {
         res.end(page(title, message));
         server.close();
       };
-      if (error) {
-        done("Sign-in didn't complete", `Docusign returned <code>${escapeHtml(error)}</code>. Check the terminal.`);
-        reject(new Error(`sign-in returned "${error}"${url.searchParams.get("error_description") ? `: ${url.searchParams.get("error_description")}` : ""}`));
-      } else if (!code || state !== expectedState) {
+      // the state is checked first: an error counts only if it answers this sign-in
+      if (state !== expectedState || (!error && !code)) {
         done("Something's off", "This redirect didn't come from the sign-in this script started. Run it again.");
         reject(new Error("the redirect had no code, or a state that doesn't match this sign-in"));
+      } else if (error) {
+        done("Sign-in didn't complete", `Docusign returned <code>${escapeHtml(error)}</code>. Check the terminal.`);
+        reject(new Error(`sign-in returned "${error}"${url.searchParams.get("error_description") ? `: ${url.searchParams.get("error_description")}` : ""}`));
       } else {
         done("Signed in", "You can close this tab and go back to the terminal.");
         resolve(code);
@@ -157,7 +165,7 @@ async function signIn() {
   line(dim(`waiting for the redirect to ${CONFIG.redirectUri} …`));
   const code = waitForCode(state);
   if (!process.argv.includes("--no-open")) openBrowser(url.toString());
-  else line(dim("open this in your browser:"), url.toString());
+  else printLink("open this in your browser", url.toString());
   const received = await code;
   ok("Authorization code received", dim("· valid for 2 minutes, so it's exchanged right away"));
   return received;
@@ -306,7 +314,12 @@ async function loadSession() {
     return null;
   }
 }
-const saveSession = (s) => writeFile(SESSION_FILE, JSON.stringify(s, null, 2));
+
+/** Readable by you only, where the file system has modes: `mode` covers a new file, chmod one that's already there. */
+async function saveSession(s) {
+  await chmod(SESSION_FILE, 0o600).catch(() => {}); // no file yet, or a file system without modes
+  await writeFile(SESSION_FILE, JSON.stringify(s, null, 2), { mode: 0o600 });
+}
 
 async function newSession() {
   const code = await signIn();
@@ -376,7 +389,7 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(`\n${red("✗")} ${err.message}`);
+  console.error(`\n${red("✗")} ${printable(err.message)}`);
   if (err instanceof ApiError && /ANCHOR/i.test(err.body?.errorCode ?? "")) {
     console.error(dim("  The anchor string wasn't found in the document. Check the anchor text first."));
   }
